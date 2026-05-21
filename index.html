@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ko" class="theme-light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 기능보다 Claude의 방향성이 더 신경 쓰였던 이유</title>
+
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+
+  <style>
+    /* ===================== WARM THEME PALETTE ===================== */
+    :root,
+    html.theme-light {
+      --bg:       #EDE8E0;
+      --surface:  #FDF8F2;
+      --surface-2:#F5EDE0;
+      --text:     #2C2420;
+      --text-2:   #7A6A60;
+      --text-3:   #B5A89C;
+      --accent:   #C0704A;
+      --border:   rgba(120,80,50,0.12);
+
+      /* ── 캔버스 & 세이프 에어리어 (1080 × 1350 px 기준) ──
+         CSS padding-% 는 항상 width(=1080px) 기준으로 환산.
+           safe-top : 140px ÷ 1080px = 12.963%
+           safe-btm : (220px − footer 40px) ÷ 1080px = 16.667%
+           safe-lr  :  80px ÷ 1080px =  7.407%             */
+      --safe-top: 12.963%;
+      --safe-btm: 16.667%;
+      --safe-lr:   7.407%;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ===================== STICKY HEADER ===================== */
+    .page-header {
+      position: sticky;
+      top: 0; z-index: 200;
+      background: rgba(237,232,224,0.96);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .header-left {
+      display: flex; align-items: center; gap: 9px;
+      min-width: 0; flex: 1;
+    }
+    .header-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--accent); flex-shrink: 0;
+    }
+    .header-info { display: flex; flex-direction: column; min-width: 0; }
+    .header-title {
+      font-size: 0.78rem; font-weight: 700; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .header-sub { font-size: 0.66rem; color: var(--text-3); font-weight: 500; }
+
+    .header-right {
+      display: flex; align-items: center; gap: 6px;
+      flex-shrink: 0; position: relative;
+    }
+    .btn-save-all {
+      display: flex; align-items: center; gap: 5px;
+      padding: 7px 13px;
+      background: var(--accent); color: #fff;
+      border: none; border-radius: 99px;
+      font-size: 0.76rem; font-weight: 700;
+      font-family: inherit; cursor: pointer;
+      white-space: nowrap; transition: opacity 0.15s;
+    }
+    .btn-save-all:hover    { opacity: 0.82; }
+    .btn-save-all:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .menu-toggle {
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 1px solid var(--border); background: var(--surface);
+      color: var(--text-2); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px; font-family: inherit;
+      transition: all 0.15s; flex-shrink: 0;
+    }
+    .menu-toggle:hover { background: var(--surface-2); color: var(--accent); }
+
+    .menu-dropdown {
+      display: none;
+      position: absolute; top: calc(100% + 8px); right: 0;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 6px; min-width: 145px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.15); z-index: 300;
+    }
+    .menu-dropdown.open { display: block; }
+    .menu-btn {
+      display: flex; align-items: center; gap: 8px;
+      width: 100%; padding: 8px 12px; border-radius: 8px;
+      border: none; background: transparent; color: var(--text);
+      font-family: inherit; font-size: 0.84rem;
+      cursor: pointer; text-align: left; transition: background 0.1s;
+    }
+    .menu-btn:hover { background: var(--surface-2); }
+
+    /* ===================== CARDS CONTAINER =====================
+       카드 너비 540px × pixelRatio 2 = 출력 1080px
+       컨테이너 = 540 + 좌우 패딩 14×2 = 568px              */
+    .cards-scroll {
+      max-width: 568px;
+      margin: 0 auto;
+      padding: 24px 14px 80px;
+      display: flex; flex-direction: column; gap: 70px;
+    }
+
+    /* ===================== CARD WRAPPER ===================== */
+    .card-wrapper {
+      opacity: 0; transform: translateY(24px);
+      transition: opacity 0.5s ease, transform 0.5s ease;
+    }
+    .card-wrapper.visible { opacity: 1; transform: none; }
+
+    /* ===================== INSTA CARD — 4:5 ===================== */
+    .insta-card {
+      width: 100%; aspect-ratio: 4 / 5;
+      background: var(--surface); border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 4px 24px rgba(100,60,30,0.11);
+      display: flex; flex-direction: column;
+    }
+
+    /* ── 카드 내부 공통 ── */
+    .card-inner {
+      flex: 1;
+      display: flex; flex-direction: column;
+      justify-content: center;
+      padding: var(--safe-top) var(--safe-lr) var(--safe-btm);
+      overflow: hidden;
+      position: relative;
+    }
+    /* compact: Safe Area 100% 유지 (텍스트 과다 시 카드 분리) */
+    .card-inner.compact { /* 패딩 동일 유지 */ }
+
+    /* ===================== CARD ICON — 좌측 상단 플로우 ===================== */
+    @keyframes cardPulse {
+      0%, 100% { transform: scale(1);    opacity: 0.70; }
+      45%      { transform: scale(1.22); opacity: 1;    }
+      60%      { transform: scale(1.13); opacity: 0.95; }
+    }
+    /* 아이콘: 절대 위치 — 우측 상단, Safe Area 내부
+       top: safe-top + 4px  /  right: safe-lr (80px 기준)      */
+    .card-icon {
+      position: absolute;
+      top: calc(var(--safe-top) + 4px);
+      right: var(--safe-lr);
+      font-size: 1.35rem; line-height: 1;
+      pointer-events: none; user-select: none;
+      animation: cardPulse 2.8s ease-in-out infinite;
+      filter: drop-shadow(0 1px 3px rgba(0,0,0,0.08));
+      z-index: 2;
+    }
+
+    /* ===================== WARM LABEL ===================== */
+    .warm-label {
+      font-size: 0.78rem; font-weight: 700;
+      letter-spacing: 0.06em; color: var(--accent);
+      margin-bottom: 11px;
+      display: flex; align-items: center; gap: 7px;
+      flex-shrink: 0;
+    }
+    .warm-label::before {
+      content: '';
+      display: inline-block; width: 14px; height: 2px;
+      background: var(--accent); border-radius: 1px; flex-shrink: 0;
+    }
+
+    /* ===================== TYPOGRAPHY — 50대+ 가독성 ===================== */
+
+    /* 본문 기본: 1.05rem ≈ 17px */
+    .card-body {
+      font-size: 1.05rem; line-height: 1.75;
+      color: var(--text-2); font-weight: 400; flex-shrink: 0;
+    }
+    .card-body.large { font-size: 1.08rem; line-height: 1.72; }
+
+    /* 강조 독백 */
+    .dramatic {
+      font-size: clamp(1.1rem, 3vw, 1.28rem);
+      font-weight: 700; color: var(--text);
+      line-height: 1.52; flex-shrink: 0;
+    }
+
+    .hl {
+      background: linear-gradient(120deg, rgba(192,112,74,0.17) 0%, rgba(192,112,74,0.05) 100%);
+      padding: 1px 5px; border-radius: 4px;
+      color: var(--text); font-weight: 700;
+    }
+    .accent-text { color: var(--accent); font-weight: 700; }
+
+    /* 간격 클래스 */
+    .gap-xs { display: block; height: 6px;  flex-shrink: 0; }
+    .gap-sm { display: block; height: 10px; flex-shrink: 0; }
+    .gap-md { display: block; height: 16px; flex-shrink: 0; }
+
+    /* 구분선 */
+    .warm-divider {
+      width: 28px; height: 2px;
+      background: var(--accent); border-radius: 2px;
+      margin: 14px 0; opacity: 0.5; flex-shrink: 0;
+    }
+
+    /* ===================== QUOTE STYLE ===================== */
+    .card-inner.quote-style {
+      background: var(--surface-2);
+      justify-content: center; text-align: center; align-items: center;
+    }
+    .warm-quote-mark {
+      font-size: 3.2rem; font-weight: 900;
+      color: var(--accent); opacity: 0.22;
+      line-height: 1; margin-bottom: 4px; flex-shrink: 0;
+    }
+    .warm-quote-text {
+      font-size: clamp(1.05rem, 2.9vw, 1.22rem);
+      font-weight: 700; line-height: 1.65;
+      color: var(--text); letter-spacing: -0.01em;
+    }
+
+    /* ===================== COVER STYLE ===================== */
+    .card-inner.cover-style {
+      background: linear-gradient(160deg, var(--surface-2) 0%, var(--surface) 65%);
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+    }
+    .cover-eyebrow {
+      font-size: 0.68rem; font-weight: 800;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 10px; flex-shrink: 0;
+    }
+    .cover-title {
+      font-size: clamp(1.7rem, 5vw, 2.3rem); font-weight: 900;
+      line-height: 1.2; letter-spacing: -0.03em;
+      color: var(--text); flex-shrink: 0;
+    }
+    .cover-divider {
+      width: 36px; height: 3px; background: var(--accent);
+      border-radius: 2px; margin: 14px auto; flex-shrink: 0;
+    }
+    .cover-desc {
+      font-size: 0.95rem; color: var(--text-2);
+      line-height: 1.8; flex-shrink: 0;
+    }
+    .deco-ring {
+      position: absolute; border-radius: 50%;
+      border: 2px solid rgba(192,112,74,0.14);
+      pointer-events: none;
+    }
+
+    /* ===================== ENDING STYLE ===================== */
+    .card-inner.ending-style {
+      background: linear-gradient(155deg, #2C2420 0%, #3D2E26 50%, #4A3428 100%);
+      justify-content: center; text-align: center; align-items: center;
+    }
+    .ending-question {
+      font-size: clamp(1.0rem, 2.6vw, 1.1rem);
+      font-weight: 500; color: rgba(253,248,242,0.72);
+      line-height: 1.72; text-align: center; flex-shrink: 0;
+    }
+    .ending-question .accent-text { color: rgba(192,112,74,0.9); }
+
+    /* ===================== CARD FOOTER ===================== */
+    .card-footer {
+      padding: 9px var(--safe-lr);
+      background: var(--surface-2); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .footer-brand {
+      font-size: 0.68rem; font-weight: 700;
+      color: var(--text-2); letter-spacing: 0.02em;
+    }
+    .footer-num { font-size: 0.68rem; color: var(--text-3); }
+
+    .card-footer.footer-dark {
+      background: rgba(0,0,0,0.28);
+      border-top: 1px solid rgba(253,248,242,0.14);
+    }
+    .card-footer.footer-dark .footer-brand,
+    .card-footer.footer-dark .footer-num { color: rgba(253,248,242,0.82); }
+
+    /* ===================== TOAST ===================== */
+    .toast {
+      position: fixed; bottom: 28px; left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--text); color: var(--surface);
+      padding: 10px 22px; border-radius: 99px;
+      font-size: 0.82rem; font-weight: 700;
+      z-index: 9999; white-space: nowrap;
+      transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+      pointer-events: none;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ===================== RESPONSIVE ===================== */
+    @media (max-width: 390px) {
+      .cards-scroll { padding: 20px 12px 72px; gap: 56px; }
+      .card-inner   { padding: 11% var(--safe-lr) 14%; }
+    }
+    @media (max-width: 375px) {
+      .card-inner   { padding: 9% var(--safe-lr) 12%; }
+      .cover-title  { font-size: 1.55rem; }
+      .btn-save-all { padding: 6px 11px; font-size: 0.73rem; }
+    }
+    @media (max-width: 360px) {
+      .cards-scroll { padding: 16px 10px 64px; gap: 48px; }
+      .card-inner   { padding: 8% var(--safe-lr) 11%; }
+      .cover-title  { font-size: 1.42rem; }
+      .card-body    { font-size: 1.0rem; }
+      .card-body.large { font-size: 1.03rem; }
+      .dramatic     { font-size: clamp(1.05rem, 2.8vw, 1.2rem); }
+      .warm-quote-text { font-size: clamp(1.0rem, 2.7vw, 1.15rem); }
+    }
+    @media (max-width: 320px) {
+      .card-inner   { padding: 7% var(--safe-lr) 10%; }
+      .card-body    { font-size: 0.96rem; }
+      .cover-title  { font-size: 1.28rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card-wrapper { opacity: 1 !important; transform: none !important; }
+      .card-icon    { animation: none !important; opacity: 0.75; }
+    }
+    @media print { .page-header { display: none !important; } }
+
+    .skip-link {
+      position: absolute; top: -40px; left: 16px;
+      background: var(--accent); color: white;
+      padding: 8px 16px; border-radius: 4px;
+      text-decoration: none; z-index: 9999;
+    }
+    .skip-link:focus { top: 16px; }
+    *:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+
+  <a href="#main-content" class="skip-link">본문으로 이동</a>
+
+  <header class="page-header">
+    <div class="header-left">
+      <div class="header-dot"></div>
+      <div class="header-info">
+        <span class="header-title">AI 기능보다 Claude의 방향성이 더 신경 쓰였던 이유</span>
+        <span class="header-sub">인스타그램 캐러셀 · 10장</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <button class="btn-save-all" id="btnSaveAll" onclick="downloadAllCards()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        전체 저장
+      </button>
+      <button class="menu-toggle" onclick="toggleMenu()" aria-label="유틸리티 메뉴">⋯</button>
+      <div class="menu-dropdown" id="menuDropdown">
+        <button class="menu-btn" onclick="window.print()">⎙ 인쇄 / PDF</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div class="cards-scroll">
+
+      <!-- ══ CARD 01 — 표지 / 후킹 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-01">
+          <div class="card-inner cover-style">
+            <div class="deco-ring" style="width:260px;height:260px;top:-90px;right:-80px;"></div>
+            <div class="deco-ring" style="width:130px;height:130px;top:10px;right:-10px;"></div>
+            <div class="cover-eyebrow">@SEINTU_AI · AI일상</div>
+            <h1 class="cover-title">AI 기능보다<br>Claude의 방향성이<br>더 신경 쓰였다</h1>
+            <div class="cover-divider"></div>
+            <p class="cover-desc">
+              왜였을까.<br>
+              Google I/O보다<br>
+              이 뉴스가 더 오래 남았다.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">01 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 02 — 체감 질문 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-02">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">💭</span>
+            <div class="warm-label">체감</div>
+            <p class="card-body large">
+              새로운 AI 기능이 나올수록<br>
+              이상하게 먼저 드는 질문이 있다.
+            </p>
+            <div class="warm-divider"></div>
+            <p class="dramatic">
+              "그래서 이게<br>
+              <span class="accent-text">내 삶</span> 어디에 연결되지?"
+            </p>
+            <span class="gap-sm"></span>
+            <p class="card-body">
+              신기함만으로는<br>오래 머물지 않는다.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">02 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 03 — 예전과 지금 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-03">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">⏳</span>
+            <div class="warm-label">변화</div>
+            <p class="card-body large">
+              예전에는 무료니까 써봤다.<br>
+              신기해서 눌러봤다.
+            </p>
+            <span class="gap-xs"></span>
+            <p class="card-body" style="color:var(--text-3); font-style:italic;">
+              "와, 이런 것도 되네?"
+            </p>
+            <div class="warm-divider"></div>
+            <p class="dramatic">그런데 지금은 다르다.</p>
+            <span class="gap-xs"></span>
+            <p class="card-body">
+              <span class="accent-text">내 일상과 연결되지 않으면</span><br>
+              고개를 돌리게 된다.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">03 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 04 — 카파시 진입 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-04">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">🔍</span>
+            <div class="warm-label">카파시</div>
+            <p class="card-body large">
+              사실 나도 처음엔 생각했다.
+            </p>
+            <span class="gap-xs"></span>
+            <p class="dramatic">카파시가 누구지?</p>
+            <div class="warm-divider"></div>
+            <p class="card-body">
+              그런데 이름보다<br>이력을 보니 조금 체감이 됐다.
+            </p>
+            <span class="gap-sm"></span>
+            <p class="card-body" style="color:var(--text-3);">
+              테슬라 자율주행 AI.<br>
+              OpenAI 초기 멤버.<br>
+              AI 교육 영향력.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">04 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 05 — Claude와 연결 (핵심) ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-05">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">🌿</span>
+            <div class="warm-label">핵심</div>
+            <p class="card-body large">
+              그런데 이상하게<br>
+              이력보다 더 신경 쓰인 건 따로 있었다.
+            </p>
+            <div class="warm-divider"></div>
+            <p class="dramatic">
+              이미 내가<br>
+              머무는 시간이 길어지고 있는<br>
+              <span class="accent-text">Claude</span>.
+            </p>
+            <span class="gap-sm"></span>
+            <p class="card-body">
+              그곳에<br>이런 사람이 합류했다는 점.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">05 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 06 — 나의 변화 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-06">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">🔄</span>
+            <div class="warm-label">시행착오</div>
+            <p class="card-body large">
+              처음에는 나도<br>
+              <span class="accent-text">AI 활용법</span>에 더 관심이 많았다.
+            </p>
+            <span class="gap-sm"></span>
+            <p class="card-body" style="color:var(--text-3);">
+              프롬프트. 기능. 비교. 더 강력한 모델.
+            </p>
+            <div class="warm-divider"></div>
+            <p class="dramatic">
+              꽤 오래<br>그쪽을 봤던 것 같다.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">06 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 07 — 깨달음 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-07">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">💡</span>
+            <div class="warm-label">전환</div>
+            <p class="card-body large">
+              그런데 어느 순간부터<br>조금 달라졌다.
+            </p>
+            <div class="warm-divider"></div>
+            <p class="card-body">
+              <span class="accent-text">툴 사용법</span>은<br>
+              익혀도 또 잊어버린다.<br>
+              필요하면 다시 물어보면 된다.
+            </p>
+            <span class="gap-sm"></span>
+            <p class="dramatic">
+              오래 남는 건<br>다른 쪽이었다.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">07 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 08 — 오래 남는 질문들 (5개 인용, 1행씩) ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-08">
+          <div class="card-inner quote-style">
+            <div class="warm-label" style="justify-content:center; margin-bottom:18px;">오래 남는 질문들</div>
+            <p class="warm-quote-text" style="font-size:1.05rem; white-space:nowrap;">"왜 이것을 하게 되었는가."</p>
+            <div class="warm-divider" style="margin-left:auto;margin-right:auto;margin-top:10px;margin-bottom:10px;"></div>
+            <p class="warm-quote-text" style="font-size:1.05rem; white-space:nowrap;">"어떤 경험, 시선을 가지고 있는가."</p>
+            <div class="warm-divider" style="margin-left:auto;margin-right:auto;margin-top:10px;margin-bottom:10px;"></div>
+            <p class="warm-quote-text" style="font-size:1.05rem; white-space:nowrap;">"누구에게 이야기하고 싶은가."</p>
+            <div class="warm-divider" style="margin-left:auto;margin-right:auto;margin-top:10px;margin-bottom:10px;"></div>
+            <p class="warm-quote-text" style="font-size:1.05rem; white-space:nowrap;">"무엇을 표현하려 하는가."</p>
+            <div class="warm-divider" style="margin-left:auto;margin-right:auto;margin-top:10px;margin-bottom:10px;"></div>
+            <p class="warm-quote-text" style="font-size:1.05rem; white-space:nowrap;">"결국, 무엇을 만들고 싶은가."</p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">08 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 09 — 여운 ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-09">
+          <div class="card-inner">
+            <span class="card-icon" aria-hidden="true">🌙</span>
+            <div class="warm-label">여운</div>
+            <p class="card-body large">기술은 계속 좋아질 것이다.</p>
+            <span class="gap-sm"></span>
+            <p class="card-body">
+              하지만 기술이<br>모두에게 열릴수록,
+            </p>
+            <div class="warm-divider"></div>
+            <p class="dramatic">
+              희소해지는 건 기능이 아니라<br>
+              사람마다 다른<br>
+              <span class="accent-text">경험과 시선</span>일지도.
+            </p>
+          </div>
+          <div class="card-footer">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">09 / 10</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ══ CARD 10 — 마지막 질문 / CTA ══ -->
+      <div class="card-wrapper">
+        <div class="insta-card" id="card-10">
+          <div class="card-inner ending-style">
+            <span class="card-icon" aria-hidden="true"
+              style="filter:drop-shadow(0 1px 6px rgba(255,220,150,0.4));">✨</span>
+            <div class="warm-label"
+              style="color:rgba(192,112,74,0.65); justify-content:center; margin-bottom:18px;">
+              마지막 질문
+            </div>
+            <p class="ending-question">
+              앞으로 거래되는 것은<br>AI의 성능일까.
+            </p>
+            <span class="gap-sm"></span>
+            <p class="ending-question">아니면,</p>
+            <span class="gap-sm"></span>
+            <p class="ending-question">
+              "<span class="accent-text">그 AI를 통해 표현되는<br>각자의 고유성</span>일까?"
+            </p>
+            <span class="gap-md"></span>
+            <p class="ending-question"
+              style="font-weight:600; color:rgba(253,248,242,0.90);">
+              당신은<br>어떤 쪽에 더 가까운가요?
+            </p>
+          </div>
+          <div class="card-footer footer-dark">
+            <span class="footer-brand">@SEINTU_AI</span>
+            <span class="footer-num">10 / 10</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    var CARD_IDS = ['01','02','03','04','05','06','07','08','09','10'];
+
+    /* ═══ THEME 고정 ═══ */
+    document.documentElement.className = 'theme-light';
+
+    /* ═══ MENU ═══ */
+    function toggleMenu() {
+      document.getElementById('menuDropdown').classList.toggle('open');
+    }
+    document.addEventListener('click', function(e) {
+      var hr = document.querySelector('.header-right');
+      if (hr && !hr.contains(e.target))
+        document.getElementById('menuDropdown').classList.remove('open');
+    });
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') document.getElementById('menuDropdown').classList.remove('open');
+    });
+
+    /* ═══ PNG 저장 — 개별 ═══
+       카드 너비 540px × pixelRatio 2 = 출력 1080px
+       높이 540 × 5/4 × 2 = 1350px  → 인스타 4:5 표준  */
+    function downloadCard(id) {
+      var el = document.getElementById('card-' + id);
+      if (!el) { showToast('⚠️ 카드를 찾을 수 없습니다'); return; }
+      showToast('카드 ' + id + ' 저장 중…');
+      htmlToImage.toPng(el, { pixelRatio: 2, cacheBust: true })
+        .then(function(d) {
+          var a = document.createElement('a');
+          a.download = 'SEINTU_AI_card-' + id + '.png';
+          a.href = d; a.click();
+          showToast('✅ 카드 ' + id + ' 저장 완료!');
+        })
+        .catch(function() { showToast('⚠️ 저장 실패 — 재시도해주세요'); });
+    }
+
+    /* ═══ PNG 저장 — 전체 ═══ */
+    function downloadAllCards() {
+      var btn = document.getElementById('btnSaveAll');
+      if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+      var idx = 0;
+
+      function next() {
+        if (idx >= CARD_IDS.length) {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML =
+              '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"' +
+              ' stroke="currentColor" stroke-width="2.5">' +
+              '<path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>' +
+              '<polyline points="7 10 12 15 17 10"/>' +
+              '<line x1="12" y1="15" x2="12" y2="3"/></svg> 전체 저장';
+          }
+          showToast('✅ 전체 ' + CARD_IDS.length + '장 저장 완료!');
+          return;
+        }
+        var id = CARD_IDS[idx++];
+        showToast(idx + ' / ' + CARD_IDS.length + ' 저장 중…');
+        htmlToImage.toPng(document.getElementById('card-' + id),
+          { pixelRatio: 2, cacheBust: true })
+          .then(function(d) {
+            var a = document.createElement('a');
+            a.download = 'SEINTU_AI_card-' + id + '.png';
+            a.href = d; a.click();
+          })
+          .finally(function() { setTimeout(next, 1000); });
+      }
+      next();
+    }
+
+    /* ═══ TOAST ═══ */
+    var toastTimer;
+    function showToast(msg) {
+      var el = document.getElementById('toast');
+      el.textContent = msg; el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2600);
+    }
+
+    /* ═══ SCROLL REVEAL ═══ */
+    var io = new IntersectionObserver(function(entries) {
+      entries.forEach(function(e) {
+        if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); }
+      });
+    }, { threshold: 0.05 });
+
+    document.querySelectorAll('.card-wrapper').forEach(function(el, i) {
+      el.style.transitionDelay = (i * 0.025) + 's';
+      io.observe(el);
+    });
+
+    // 첫 카드 즉시 표시
+    var first = document.querySelector('.card-wrapper');
+    if (first) first.classList.add('visible');
+  </script>
+</body>
+</html>
